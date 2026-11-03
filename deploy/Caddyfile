@@ -1,0 +1,10 @@
+# Host install (not Docker): Caddy terminates TLS and forwards to sov.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+	}
+	header {
+		-Server
+	}
+}

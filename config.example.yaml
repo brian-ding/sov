@@ -1,0 +1,63 @@
+# sov configuration. Copy to config.yaml and edit.
+#
+# Environment variables override some fields:
+#   SOV_LISTEN, SOV_PUBLIC_BASE_URL, SOV_SECRET, SOV_ACCESS_TOKEN, SOV_LOG_LEVEL
+#   SOV_ALLOW_PRIVATE_UPSTREAMS=true
+
+listen: ":8080"
+
+# Optional. When empty, sov builds links from X-Forwarded-Host/Proto (set by
+# Caddy) or the Host header. Set it if you want fixed URLs or terminate TLS
+# somewhere else in front of sov.
+public_base_url: ""
+
+# HMAC key for signed stream URLs. Generate with: openssl rand -hex 32
+# Keep it stable across restarts, or existing stream URLs will stop working.
+secret: "CHANGE_ME_run_openssl_rand_hex_32"
+
+# Optional but strongly recommended. When set, every playlist and stream URL
+# includes /t/<token>/ and requests without it get 401. Use 8-128 characters
+# from letters, digits, and . _ ~ -
+access_token: "CHANGE_ME_token_0123456789abcdef"
+
+# Sent to origins that do not get a source-specific User-Agent.
+user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+# Extra headers applied to every upstream request. Source headers override
+# these. This is often required when an origin checks Referer or User-Agent.
+headers: {}
+#  Accept-Language: "en-US,en;q=0.9"
+
+# Cache the source .m3u list. Set to 0s to disable.
+playlist_cache_ttl: 5m
+
+# Cache HLS manifests briefly to absorb bursts from multiple clients.
+# Segments are never cached. Set to 0s to disable.
+manifest_cache_ttl: 1s
+
+# Refuse to proxy to loopback/private/link-local addresses unless explicitly
+# enabled. Leave false for a public deployment.
+allow_private_upstreams: false
+
+# Rewrite tvg-logo URLs through the proxy too, so logos load faster in China.
+proxy_logos: true
+
+max_manifest_bytes: 16777216
+log_level: info
+
+sources:
+  - id: us
+    name: United States
+    url: https://iptv-org.github.io/iptv/countries/us.m3u
+    # Some channels need their own origin headers:
+    # headers:
+    #   Referer: https://example.com/
+    #   User-Agent: "VLC/3.0.20 LibVLC/3.0.20"
+
+  - id: uk
+    name: United Kingdom
+    url: https://iptv-org.github.io/iptv/countries/uk.m3u
+
+  - id: ca
+    name: Canada
+    url: https://iptv-org.github.io/iptv/countries/ca.m3u

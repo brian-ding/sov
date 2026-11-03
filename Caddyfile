@@ -1,0 +1,13 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	reverse_proxy sov:8080 {
+		# Send bytes to the player immediately instead of buffering HLS
+		# segments and manifests.
+		flush_interval -1
+	}
+
+	header {
+		-Server
+	}
+}
