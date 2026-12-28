@@ -1,0 +1,26 @@
+# Plain systemd unit for older Podman versions that do not support Quadlet
+# (for example Podman 3.4.x on Ubuntu 20.04). For Podman 4.4+ prefer
+# sov.container.example (Quadlet).
+#
+# Install at /etc/systemd/system/sov.service on the VM, then:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now sov.service
+#   systemctl status sov.service
+
+[Unit]
+Description=sov IPTV/HLS relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=5
+TimeoutStartSec=900
+ExecStartPre=-/usr/bin/podman rm -f sov
+ExecStart=/usr/bin/podman run --name sov --env-file /etc/sov/sov.env -v /etc/sov/config.yaml:/etc/sov/config.yaml:ro -p 127.0.0.1:8080:8080 CHANGE_ME.azurecr.io/sov:latest
+ExecStop=/usr/bin/podman stop -t 15 sov
+ExecStopPost=/usr/bin/podman rm -f sov
+
+[Install]
+WantedBy=multi-user.target

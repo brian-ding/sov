@@ -1,0 +1,28 @@
+# Podman Quadlet unit. Copy to /etc/containers/systemd/sov.container on the VM
+# and replace the image with your private ACR image reference.
+#
+#   sudo systemctl daemon-reload
+#   sudo systemctl start sov.service
+#   systemctl status sov.service
+#
+# The [Install] section makes the generated unit start at boot; do not run
+# `systemctl enable` for Quadlet units.
+
+[Unit]
+Description=sov IPTV/HLS relay
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=CHANGE_ME.azurecr.io/sov:latest
+ContainerName=sov
+EnvironmentFile=/etc/sov/sov.env
+Volume=/etc/sov/config.yaml:/etc/sov/config.yaml:ro
+PublishPort=127.0.0.1:8080:8080
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

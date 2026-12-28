@@ -1,0 +1,31 @@
+# Production config for tv.us.sobrian.net (mounted into the container at
+# /etc/sov/config.yaml). Copy to /etc/sov/config.yaml on the VM.
+#
+# Secret values are injected from /etc/sov/sov.env (SOV_SECRET,
+# SOV_ACCESS_TOKEN). The CHANGE_ME values below are intentional: they force
+# startup to fail if the env file is missing, instead of running without auth.
+
+listen: ":8080"
+public_base_url: "https://tv.us.sobrian.net"
+
+secret: "CHANGE_ME_run_openssl_rand_hex_32"
+access_token: "CHANGE_ME_token_0123456789abcdef"
+
+user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+headers: {}
+
+playlist_cache_ttl: 5m
+manifest_cache_ttl: 1s
+allow_private_upstreams: false
+proxy_logos: true
+max_manifest_bytes: 16777216
+log_level: info
+
+sources:
+  - id: us
+    name: United States
+    url: https://iptv-org.github.io/iptv/countries/us.m3u
+
+  - id: usfull
+    name: United States Full
+    url: https://raw.githubusercontent.com/iptv-org/iptv/refs/heads/master/streams/us.m3u
