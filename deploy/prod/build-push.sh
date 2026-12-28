@@ -41,7 +41,15 @@ elif [ "$CLI" = "podman" ] && "$CLI" login --get-login "$ACR_LOGIN_SERVER" >/dev
 else
     "$CLI" login "$ACR_LOGIN_SERVER"
 fi
+
+BUILD_FORMAT_ARGS=()
+if [ "$(basename "$CLI")" = "podman" ]; then
+    # Podman's default OCI format drops Dockerfile HEALTHCHECK; use docker format.
+    BUILD_FORMAT_ARGS=(--format docker)
+fi
+
 "$CLI" build \
+    "${BUILD_FORMAT_ARGS[@]}" \
     --platform "$PLATFORM" \
     --build-arg "VERSION=${VERSION}" \
     -t "$IMAGE" \

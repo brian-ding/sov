@@ -203,6 +203,10 @@ The example config contains `CHANGE_ME` placeholders. They are rejected unless `
 
 ## Deploy on the Azure VM
 
+For a production deployment that uses Podman, an existing nginx + certbot setup,
+and a private Azure Container Registry instead of Docker Compose/Caddy, see
+[`deploy/prod/README.md`](deploy/prod/README.md).
+
 The included `docker-compose.yml` runs sov plus Caddy. Caddy obtains and renews a Let's Encrypt certificate for your domain automatically.
 
 ### 1. DNS and firewall

@@ -17,7 +17,7 @@ Files in this directory:
 | `sov.env.example` | Secrets/runtime env mounted as `/etc/sov/sov.env`. |
 | `sov.container.example` | Podman Quadlet unit (`/etc/containers/systemd/sov.container`), Podman 4.4+. |
 | `sov.service.example` | Plain systemd unit fallback for older Podman without Quadlet (Ubuntu 20.04 / Podman 3.4.x). |
-| `nginx-tv.us.sobrian.net.http.conf` | Temporary HTTP-only vhost for the first certbot run. |
+| `nginx-tv.us.sobrian.net.http.conf` | Optional HTTP-only bootstrap vhost if `certbot --nginx` cannot find a matching server block (or for webroot). |
 | `nginx-tv.us.sobrian.net.conf` | Final TLS + reverse-proxy vhost. |
 | `build-push.sh` | Build `linux/amd64` image from this repo and push to ACR. |
 
@@ -124,21 +124,27 @@ sudo apt install -y podman
 podman --version
 ```
 
-Podman 3.4.x does not support Quadlet (`.container` units). Use the plain
-systemd unit `sov.service.example` at `/etc/systemd/system/sov.service` instead
-of `sov.container.example`:
+Podman 3.4.x does not support Quadlet (`.container` units). On Ubuntu 20.04
+use the plain systemd unit `sov.service.example` at
+`/etc/systemd/system/sov.service` (covered in sections 4 and 5) instead of
+`sov.container.example`. For a long-term option, upgrading the VM to Ubuntu
+24.04 allows the current Podman 4.9.x and Quadlet setup.
+
+Rootful Podman is used (the unit lives in `/etc/containers/systemd/` for
+Quadlet or `/etc/systemd/system/` for Podman 3.4, and reads root-only config).
+Log in to ACR as root and pull the image.
+
+With Azure CLI (short-lived token):
 
 ```sh
-sudo install -m 644 /tmp/sov.service /etc/systemd/system/sov.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now sov.service
+az acr login -n <your-acr-name> --expose-token --output tsv --query accessToken \
+  | sudo podman login <your-acr-name>.azurecr.io \
+      -u 00000000-0000-0000-0000-000000000000 --password-stdin
+
+sudo podman pull <your-acr-name>.azurecr.io/sov:latest
 ```
 
-For a long-term option, upgrading the VM to Ubuntu 24.04 allows the current
-Podman 4.9.x and Quadlet setup.
-
-Rootful Podman is used because the Quadlet unit lives in `/etc/containers/systemd/`.
-Log in to ACR as root and pull the image:
+Or interactively (service principal or registry credentials):
 
 ```sh
 sudo podman login <your-acr-name>.azurecr.io
@@ -148,7 +154,9 @@ sudo podman login <your-acr-name>.azurecr.io
 sudo podman pull <your-acr-name>.azurecr.io/sov:latest
 ```
 
-`sudo podman login` stores credentials in `/root/.config/containers/auth.json`. Re-run it if a later pull returns `401 unauthorized`.
+`sudo podman login` stores credentials in `/root/.config/containers/auth.json`.
+The `az acr login --expose-token` token is short-lived; re-run the login command
+if a later pull returns `401 unauthorized`.
 
 ## 4. VM: install runtime config and secrets
 
@@ -158,16 +166,16 @@ Copy the templates from the dev machine:
 scp deploy/prod/config.yaml.example   <user>@<vm-host>:/tmp/sov-config.yaml
 scp deploy/prod/sov.env.example       <user>@<vm-host>:/tmp/sov.env
 scp deploy/prod/sov.container.example <user>@<vm-host>:/tmp/sov.container
+scp deploy/prod/sov.service.example   <user>@<vm-host>:/tmp/sov.service
 scp deploy/prod/nginx-tv.us.sobrian.net.http.conf <user>@<vm-host>:/tmp/nginx-tv.http.conf
 scp deploy/prod/nginx-tv.us.sobrian.net.conf      <user>@<vm-host>:/tmp/nginx-tv.conf
 ```
 
-On the VM, install them and generate real secrets:
+On the VM, install config and generate real secrets:
 
 ```sh
 sudo install -d -m 755 /etc/sov
 sudo install -m 644 /tmp/sov-config.yaml /etc/sov/config.yaml
-sudo install -d -m 755 /etc/containers/systemd
 
 SECRET="$(openssl rand -hex 32)"
 TOKEN="$(openssl rand -hex 16)"
@@ -179,17 +187,34 @@ SOV_PUBLIC_BASE_URL=https://tv.us.sobrian.net
 SOV_LOG_LEVEL=info
 EOF
 sudo chmod 600 /etc/sov/sov.env
+```
 
+Install the unit matching your Podman version.
+
+Podman 4.4+ with Quadlet (Ubuntu 22.04/24.04, etc.):
+
+```sh
+sudo install -d -m 755 /etc/containers/systemd
 sudo sed 's|^Image=.*|Image=<your-acr-name>.azurecr.io/sov:latest|' \
   /tmp/sov.container | sudo tee /etc/containers/systemd/sov.container >/dev/null
+```
+
+Podman 3.4.x without Quadlet (Ubuntu 20.04):
+
+```sh
+sudo sed 's|CHANGE_ME.azurecr.io/sov:latest|<your-acr-name>.azurecr.io/sov:latest|' \
+  /tmp/sov.service | sudo tee /etc/systemd/system/sov.service >/dev/null
 ```
 
 The `CHANGE_ME` values in `config.yaml` are overridden by `SOV_SECRET` and
 `SOV_ACCESS_TOKEN` from `sov.env`. If the env file is missing, startup fails
 instead of exposing an unauthenticated service. Save `TOKEN` somewhere safe;
-the TV playlist URL is `https://tv.us.sobrian.net/t/<TOKEN>/playlist/us.m3u`.
+the TV playlist URL is `https://tv.us.sobrian.net/t/<TOKEN>/playlist/<source-id>.m3u`
+(for the example config, `<source-id>` is `us`).
 
-## 5. VM: start sov with Podman Quadlet
+## 5. VM: start sov
+
+Podman 4.4+ with Quadlet:
 
 ```sh
 sudo systemctl daemon-reload
@@ -200,6 +225,15 @@ sudo journalctl -u sov.service -f
 
 `sov.container` has `[Install] WantedBy=multi-user.target`, so the generator
 starts it on boot without `systemctl enable`.
+
+Podman 3.4.x with the plain systemd unit:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now sov.service
+sudo systemctl status sov.service --no-pager
+sudo journalctl -u sov.service -f
+```
 
 Verify the container directly on loopback:
 
@@ -219,21 +253,30 @@ sudo nginx -T | grep -E 'server_name|listen'
 ls /etc/nginx/sites-enabled/
 ```
 
-### 6a. Install bootstrap HTTP vhost and issue the certificate
+### 6a. Issue the certificate
+
+`certbot certonly --nginx` works with an existing nginx installation and does
+not permanently modify your vhosts (it only adds temporary challenge config):
+
+```sh
+sudo certbot certonly --nginx -d tv.us.sobrian.net
+```
+
+If certbot reports that it cannot find a matching nginx server block (or if you
+prefer the webroot authenticator), install the optional HTTP-only bootstrap
+vhost first:
 
 ```sh
 sudo install -m 644 /tmp/nginx-tv.http.conf /etc/nginx/sites-available/tv.us.sobrian.net
 sudo ln -sf /etc/nginx/sites-available/tv.us.sobrian.net /etc/nginx/sites-enabled/tv.us.sobrian.net
 sudo nginx -t && sudo systemctl reload nginx
+```
 
-sudo install -d -m 755 /etc/letsencrypt/renewal-hooks/deploy
-sudo tee /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh >/dev/null <<'EOF'
-#!/bin/sh
-systemctl reload nginx
-EOF
-sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+Then rerun `certbot certonly --nginx -d tv.us.sobrian.net`, or use webroot:
 
-sudo certbot certonly --nginx -d tv.us.sobrian.net
+```sh
+sudo mkdir -p /var/www/html
+sudo certbot certonly --webroot -w /var/www/html -d tv.us.sobrian.net
 ```
 
 If the certbot nginx plugin is not installed:
@@ -242,27 +285,35 @@ If the certbot nginx plugin is not installed:
 sudo apt install -y python3-certbot-nginx
 ```
 
-or use webroot instead (the bootstrap vhost already serves
-`/.well-known/acme-challenge/` from `/var/www/html`):
-
-```sh
-sudo mkdir -p /var/www/html
-sudo certbot certonly --webroot -w /var/www/html -d tv.us.sobrian.net
-```
-
 Certificates should now exist at
 `/etc/letsencrypt/live/tv.us.sobrian.net/fullchain.pem` and `privkey.pem`.
+
+`certonly --nginx` records both `authenticator = nginx` and `installer = nginx`
+in `/etc/letsencrypt/renewal/tv.us.sobrian.net.conf`, so certbot's nginx
+installer reloads nginx automatically on future renewals. Verify:
+
+```sh
+sudo grep -E 'authenticator|installer' /etc/letsencrypt/renewal/tv.us.sobrian.net.conf
+```
+
+No separate deploy hook is required when `installer = nginx` is set. (If you
+use another authenticator without an nginx installer, add a deploy hook such as
+`/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` containing
+`systemctl reload nginx`.)
 
 ### 6b. Install final TLS + reverse-proxy vhost
 
 ```sh
 sudo install -m 644 /tmp/nginx-tv.conf /etc/nginx/sites-available/tv.us.sobrian.net
+sudo ln -sf /etc/nginx/sites-available/tv.us.sobrian.net /etc/nginx/sites-enabled/tv.us.sobrian.net
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Test renewal (including the nginx reload hook):
+The initial vhost needs one manual reload; future certificate renewals reload
+nginx automatically via the certbot nginx installer. Test renewal:
 
 ```sh
+sudo certbot certificates
 sudo certbot renew --dry-run
 systemctl list-timers | grep certbot
 ```
@@ -278,22 +329,36 @@ TOKEN='<your token>'
 curl -sS "https://tv.us.sobrian.net/t/${TOKEN}/playlist/us.m3u" | head
 ```
 
+Substitute the source `id` from `/etc/sov/config.yaml` for `us` if you changed
+the sources (for example `usfull`).
+
 Open `https://tv.us.sobrian.net/t/<TOKEN>/` in a browser for the playlist
-links, or add `https://tv.us.sobrian.net/t/<TOKEN>/playlist/us.m3u` directly
-to the TV player.
+links, or add `https://tv.us.sobrian.net/t/<TOKEN>/playlist/<source-id>.m3u`
+directly to the TV player.
 
 ## 8. Updating the deployment later
 
 ```sh
-# dev machine
-TAG=latest ./deploy/prod/build-push.sh
+# dev machine (pick an immutable tag)
+TAG=$(git rev-parse --short HEAD) ./deploy/prod/build-push.sh
 
 # VM
-sudo podman pull <your-acr-name>.azurecr.io/sov:latest
+sudo podman pull <your-acr-name>.azurecr.io/sov:<tag>
+```
+
+For the plain systemd unit (Podman 3.4 on Ubuntu 20.04), update the image tag in
+`/etc/systemd/system/sov.service` if you use a new immutable tag, then:
+
+```sh
+sudo systemctl daemon-reload
 sudo systemctl restart sov.service
 ```
 
-If the old container was not replaced (Quadlet should recreate it on restart):
+For Quadlet, update `Image=` in `/etc/containers/systemd/sov.container`, then
+`sudo systemctl daemon-reload && sudo systemctl restart sov.service`.
+
+Quadlet and the plain unit both remove/recreate the `sov` container on restart.
+If needed, force it manually:
 
 ```sh
 sudo systemctl stop sov.service
@@ -315,5 +380,5 @@ ones on the next playlist refresh. Keep the secret stable otherwise. Changing
 | `403 invalid or missing signature` | URL was edited or `SOV_SECRET` changed; re-fetch the playlist. |
 | Container exits at startup with `unknown field`/`CHANGE_ME` | Config typo or env file missing/not overridden; check `journalctl -u sov.service`. |
 | `permission denied` reading `/etc/sov/config.yaml` | File must be readable by container UID 10001: `sudo chmod 644 /etc/sov/config.yaml`. |
-| `podman pull` gets `401` | Re-run `sudo podman login <acr>.azurecr.io`. |
+| `podman pull` gets `401` | Re-run ACR login (`az acr login ... --expose-token \| sudo podman login ...` or `sudo podman login <acr>.azurecr.io`). |
 | Streams stall | Ensure nginx has `proxy_buffering off`; check VM/upstream bandwidth; consider BBR per main README. |
